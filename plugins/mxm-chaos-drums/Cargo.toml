@@ -34,3 +34,7 @@ mxm-tempo.workspace = true
 mxm-plugin-test.workspace = true
 # The FFT `kits`' balance measures the cells' spectra with.
 mxm-measure.workspace = true
+# `wgpu` renders a frame to pixels for the review pictures (`mxm_plugin_test::tree_checks`),
+# written as PNG. Test-only: nothing here reaches the bundle.
+egui_kittest = { version = "=0.36.1", features = ["wgpu"] }
+image = { version = "=0.25.9", default-features = false, features = ["png"] }

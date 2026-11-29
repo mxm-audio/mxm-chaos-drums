@@ -94,9 +94,10 @@ Relationships to make plain without a manual:
 There is no authored Play tab. Derived pages open on Performance:
 
 - **`lattice`**, the 4×4 grid, in grid order (cell 1 top left, rows of four). Each square shows the
-  two-digit cell number, the made-up name (`bd1`), the model's label, its charge as a fill rising from
-  the bottom, and compact `M`/`S` buttons. Clicking a square, or OPEN on it, selects the cell for the
-  cards below and strikes it at velocity 100 of 127, as the drum machine's slot rows do. Selection is
+  two-digit cell number, the made-up name (`bd1`), its charge as a fill rising from the bottom,
+  compact `M`/`S` buttons, and the cell's model selector at its foot (the owner, 2026-11-28).
+  Clicking a square, or OPEN on it, selects the cell for the cards below and strikes it at velocity
+  100 of 127, as the drum machine's cells do. Selection is
   a fill, an outline and a rail together, never hue alone, and never moves or resizes anything.
 - **`kit`**, the kit-wide dials: Temper, Flow, Coupling, Pool, Recharge, Bus A, Bus B, Seed, Reset on
   play and Dynamics, each with its route rows.
@@ -109,7 +110,7 @@ The host or MXM Player supplies notes and touch.
 - **Nothing reproduced:** there is no source panel to keep visible.
 - **A model shows only the controls it reads**, under its own names, as the drum machine's do; a
   control it never reads has no knob, and its stored value stays unread.
-- **Model notes**, in the Model card, are the one disclosure: what the drum is made of and how it
+- **Model notes** are each model selector's hover text: what the drum is made of and how it
   answers charge, in the player's words.
 - **Routes are parameter-local**, as the drum machine's: each continuous control's route rows sit
   below it, with a `‹ modulate ›` line that adds a source to a free route. The cell's four routes edit
@@ -122,7 +123,7 @@ The host or MXM Player supplies notes and touch.
 |---|---|
 | Performance | `lattice`; `kit`. Preferred together. |
 | Modulators | `lfos`: three kit-wide LFO rows, each Rate, Sync and Shape, as the drum machine's. |
-| Generators | `model`: the selector, Coarse, Fine and Model notes. `charge`: Strike, Supply, Hunger, Leak, Threshold. `feeds`: Bus, Link, Touch, what else powers the cell. `controls`: the model's general controls, as it names them. Each with its route rows. |
+| Generators | `pitch`: Coarse and Fine. `charge`: Strike, Supply, Hunger, Leak, Threshold. `feeds`: Bus, Link, Touch, what else powers the cell. `controls`: the model's general controls, as it names them. Each with its route rows. |
 | Tone | `output`, last: Level and Pan with their route rows, Output, Choke group, and the kit-wide **All cells** row (`L+R` or `Own outputs`), as the drum machine's. |
 
 Inside a category, the order above is the signal path. There are no Sequencers or Effects cards.

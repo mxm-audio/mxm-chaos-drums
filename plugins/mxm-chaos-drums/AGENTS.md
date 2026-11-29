@@ -20,10 +20,10 @@ P5** (2026-11-02): the first version the owner explores; Resample and Export, P3
 - `src/preset.rs`: the `mxm_preset::Instrument` binding: Init, sparse routes, instance settings.
 - `src/slot_names.rs`: the cells' names (mxm-drum-shell's `DrumSlots`) and the host's note names.
 - `src/editor.rs`: the panel: the app bar, and eight cards — Cells (the 4×4 grid and the Pool), Kit,
-  LFOs, Model, Charge, Feeds, Controls, Output — each one tree, measured and drawn through the
+  LFOs, Pitch, Charge, Feeds, Controls, Output — each one tree, measured and drawn through the
   collection's bindings, each knob's route stack (`Stack`) under it; its tests hold the opening size,
-  the paging, the keyboard cursor (every square's M and S included), adding and offering routes, and
-  the tree checks for every card in every model.
+  the paging, the keyboard cursor (every square's M, S and model included), adding and offering
+  routes, and the tree checks for every card in every model.
 - `src/telemetry.rs`: what the audio thread tells the editor (each cell's charge, each edge's flow,
   the Pool, the meter, the tempo) and the cells the editor asks to hear, all atomics, and Resample's
   signals (mxm-drum-shell's `Signals`).
@@ -107,10 +107,14 @@ P5** (2026-11-02): the first version the owner explores; Resample and Export, P3
   sample that panics drops the auditions with its notes.
 
 - **The editor.** The grid's squares select a cell and strike it at velocity 100 (a click, or
-  OPEN), as the drum machine's slot rows do, and each carries its cell's compact `M` and `S` in its
-  top right corner (the owner, 2026-11-03), Solo selecting the cell too; nowhere else has Mute or
-  Solo. A square is sized from what it holds (`square`): the widest made-up name beside M and S,
-  the widest model label. A model shows only the controls it reads, under its own names; the
+  OPEN), as the drum machine's cells do, and each carries its cell's compact `M` and `S` in its
+  top right corner (the owner, 2026-11-03) and **its model selector at its foot** (the owner,
+  2026-11-28: the model selector moved into the cells, the Model card dropped, the flow lines kept;
+  `selector_sublabel_cut`, one search for the sixteen, what the model is made of in its hover), Solo
+  and a model chosen selecting the cell too; nowhere else has Mute, Solo or the model. The charge
+  fill and the flow marks between squares stay as they were. A square is sized from what it holds
+  (`square`): the widest made-up name beside M and S, the selector showing the widest model label
+  whole. The Pitch card holds what the Model card had besides: Coarse, Fine and their routes. A model shows only the controls it reads, under its own names; the
   Output card's All cells row writes every cell's Output in one gesture.
 - **Routes are rows under the knob they move** (the owner, 2026-11-03: a Routes card "have been
   tried a few times and abandoned every time"), over the cell's four route slots or the kit's, as
@@ -131,6 +135,7 @@ cargo test -p mxm-chaos-drums
 cargo xtask bundle mxm-chaos-drums --release
 clap-validator validate "target/bundled/mxm-chaos-drums.clap"   # 38 passed, 0 failed, 6 skipped (2026-11-05)
 MXM_FLOORS=1 cargo test -p mxm-chaos-drums --lib tree_checks -- --nocapture   # every card's floor
+MXM_PICTURES=after cargo test -p mxm-chaos-drums --lib tree_pictures -- --ignored   # review pictures, below the build's target folder
 cargo test -p mxm-chaos-drums --release --lib write_the_factory_kits -- --ignored   # rewrites presets/
 cargo test -p mxm-chaos-drums --release --lib init_and_every_kit_are_balanced -- --ignored --nocapture
 cargo test -p mxm-chaos-drums --release --lib no_two_kits_sound_alike -- --ignored --nocapture

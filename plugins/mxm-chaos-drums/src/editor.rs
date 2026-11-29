@@ -1,5 +1,5 @@
-//! The editor (the brief's §4–§6): the grid of cells and the kit's dials, the LFOs, then the
-//! selected cell's model, charge, feeds, controls and output.
+//! The editor (the brief's §4–§6): the grid of cells, each with its model, and the kit's dials, the
+//! LFOs, then the selected cell's pitch, charge, feeds, controls and output.
 //!
 //! Every card is one tree (`mxm_ui::tree`), measured for its floor and drawn leaf by leaf through
 //! the collection's bindings (`mxm_params::binding`), as the drum machine's are. **A model shows only
@@ -54,7 +54,7 @@ const GRID_KEYS: [&str; CELLS] = [
 ];
 
 const TITLES: [&str; 8] = [
-    "Cells", "Kit", "LFOs", "Model", "Charge", "Feeds", "Controls", "Output",
+    "Cells", "Kit", "LFOs", "Pitch", "Charge", "Feeds", "Controls", "Output",
 ];
 
 const LFO_SHAPES: [(Wave, &str); 6] = [
@@ -318,7 +318,7 @@ pub fn page_items(
         Category::Tone,
     ];
     const KINDS: [&str; 8] = [
-        "Cells", "Kit", "LFO", "Model", "Shape", "Shape", "Shape", "Output",
+        "Cells", "Kit", "LFO", "Shape", "Shape", "Shape", "Shape", "Output",
     ];
     TITLES
         .iter()
@@ -350,8 +350,6 @@ enum Leaf {
     /// kit's.
     Routes(i32),
     KitRoutes(i32),
-    Model,
-    Notes,
     NoControls,
     Knob(usize),
     Bus,
@@ -464,43 +462,16 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                 })
                 .collect(),
         ),
+        // The cell's pitch; its model is chosen on its square (the owner, 2026-11-28).
         3 => {
             let parameters = p.parameters();
-            let mut body = vec![
-                leaf(
-                    Leaf::Model,
-                    Kind::Selector {
-                        label: "Model".to_owned(),
-                        options: AVAILABLE_MODELS
-                            .iter()
-                            .map(|spec| spec.label.to_owned())
-                            .collect(),
-                        caption: false,
-                        width: None,
-                    },
-                ),
-                pad(
-                    SPACE_3,
-                    knobs(
-                        ui,
-                        [at::COARSE, at::FINE]
-                            .map(|i| (Leaf::Knob(i), parameters[i]))
-                            .into_iter(),
-                    ),
-                ),
-            ];
+            let mut body = vec![knobs(
+                ui,
+                [at::COARSE, at::FINE]
+                    .map(|i| (Leaf::Knob(i), parameters[i]))
+                    .into_iter(),
+            )];
             body.extend(cell_stacks(ui, params, cell, [CellTarget::Pitch]));
-            body.push(pad(
-                SPACE_3,
-                leaf(
-                    Leaf::Notes,
-                    Kind::Text {
-                        text: notes(p).to_owned(),
-                        font: Font::Caption,
-                        flow: Flow::Wrap,
-                    },
-                ),
-            ));
             stack(body)
         }
         4 => {
@@ -1106,9 +1077,8 @@ fn lfo_row(ui: &Ui, params: &MxmChaosDrumsParams, index: usize) -> Node<Leaf> {
     )
 }
 
-/// The fonts of a square's two lines: its number and name, and its model.
+/// The font of a square's top line: its number and name.
 const NAME_FONT: f32 = 13.0;
-const MODEL_FONT: f32 = 11.0;
 /// How far a square's text sits in from its edge, and its M and S from the corner.
 const TEXT_INSET: f32 = 6.0;
 const BUTTON_INSET: f32 = 4.0;
@@ -1132,7 +1102,8 @@ fn toggles_width(ui: &Ui) -> f32 {
 }
 
 /// One cell's square at its narrowest, measured from what it holds (the brief's §7): the widest
-/// made-up name beside M and S on its top line, and the widest model label on its bottom one.
+/// made-up name beside M and S on its top line, and the model selector at its foot showing the
+/// widest model label whole.
 fn square(ui: &Ui) -> egui::Vec2 {
     let name = mxm_chaos_drums_dsp::Kind::ALL
         .iter()
@@ -1145,17 +1116,11 @@ fn square(ui: &Ui) -> egui::Vec2 {
             .x
         })
         .fold(0.0, f32::max);
-    let model = AVAILABLE_MODELS
-        .iter()
-        .map(|spec| text_size(ui, spec.label, MODEL_FONT).x)
-        .fold(0.0, f32::max);
+    let labels: Vec<&str> = AVAILABLE_MODELS.iter().map(|spec| spec.label).collect();
+    let model = control::selector_sublabel_cut_size(ui, &labels);
     let top = TEXT_INSET + name + ui.spacing().item_spacing.x + toggles_width(ui) + BUTTON_INSET;
-    let bottom = 2.0 * TEXT_INSET + model;
-    let height = BUTTON_INSET
-        + control::toggle_compact_size().y
-        + SPACE_2
-        + text_size(ui, "Ag", MODEL_FONT).y
-        + TEXT_INSET;
+    let bottom = 2.0 * BUTTON_INSET + model.x;
+    let height = BUTTON_INSET + control::toggle_compact_size().y + SPACE_2 + model.y + BUTTON_INSET;
     egui::vec2(top.max(bottom).ceil(), height.ceil())
 }
 
@@ -1278,8 +1243,6 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
         Leaf::KitRoutes(target) => {
             kit_stack(params, target).draw(ui, tokens, setter, live.entries);
         }
-        Leaf::Model => model_selector(ui, tokens, ids[at::MODEL], p, setter),
-        Leaf::Notes => caption(ui, tokens, notes(p)),
         Leaf::NoControls => caption(ui, tokens, NO_CONTROLS),
         Leaf::Knob(i) => {
             let parameters = p.parameters();
@@ -1395,28 +1358,37 @@ fn all_cells(ui: &mut Ui, tokens: &Tokens, params: &MxmChaosDrumsParams, setter:
     }
 }
 
-/// The Model selector: the available models in ID order, mapped to their permanent IDs.
+/// A cell's model selector, at the foot of its square: the available models in ID order, mapped to
+/// their permanent IDs, what the model is made of in its hover. Returns whether a model was chosen.
 fn model_selector(
     ui: &mut Ui,
     tokens: &Tokens,
-    id: &'static str,
+    cell: usize,
     p: &crate::params::CellParams,
     setter: &ParamSetter<'_>,
-) {
+) -> bool {
     let current = p.model_id();
     let options: Vec<&str> = AVAILABLE_MODELS.iter().map(|spec| spec.label).collect();
     let position = AVAILABLE_MODELS.iter().position(|spec| spec.id == current);
     let mut selected = position.unwrap_or(0);
-    let changed = mxm_ui::navigation::at(ui, id, |ui| {
-        mxm_ui::control::selector(
+    let shown = available(current).map_or("Off", |spec| spec.label);
+    let changed = mxm_ui::navigation::at(ui, cell_ids(cell)[at::MODEL], |ui| {
+        mxm_ui::control::selector_sublabel_cut(
             ui,
             tokens,
-            "Model",
+            &format!("Model, cell {}", cell + 1),
             &options,
+            None,
             &mut selected,
             position,
             None,
-            "Which drum this cell is: a network of engines on its charge.",
+            shown,
+            &format!(
+                "Which drum this cell is: a network of engines on its charge. {}",
+                notes(p)
+            ),
+            // One search for the sixteen, so several cells are assigned from one query.
+            egui::Id::new("mxm-chaos-drums-model-search"),
         )
     });
     if changed && position != Some(selected) {
@@ -1424,13 +1396,15 @@ fn model_selector(
         setter.begin_set_parameter(&p.model);
         setter.set_parameter(&p.model, raw);
         setter.end_set_parameter(&p.model);
+        return true;
     }
+    false
 }
 
-/// The grid: each cell's square with its number, name, model and charge, its Mute and Solo, and the
-/// charge moving across each edge drawn between them. A click, or OPEN with the cursor on it,
-/// selects the cell and strikes it, to hear it while editing; Solo selects it too, as the drum
-/// machine's does.
+/// The grid: each cell's square with its number, name and charge, its Mute and Solo, its model
+/// selector at its foot, and the charge moving across each edge drawn between them. A click, or
+/// OPEN with the cursor on it, selects the cell and strikes it, to hear it while editing; Solo and
+/// a model chosen select it too, as the drum machine's do.
 fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>) {
     let gap = SPACE_2;
     let width = (rect.width() - (SIDE - 1) as f32 * gap) / SIDE as f32;
@@ -1544,13 +1518,6 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
             egui::FontId::proportional(NAME_FONT),
             tokens.text_primary,
         );
-        painter.with_clip_rect(r.shrink(4.0)).text(
-            r.left_bottom() + egui::vec2(TEXT_INSET, -TEXT_INSET),
-            egui::Align2::LEFT_BOTTOM,
-            model,
-            egui::FontId::proportional(MODEL_FONT),
-            tokens.text_secondary,
-        );
         let p = &live.params.cells[cell];
         let ids = cell_ids(cell);
         let setter = live.setter;
@@ -1584,7 +1551,28 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
                 },
             )
             .inner;
-        if solo {
+        // The model at the square's foot, chosen there (the owner, 2026-11-28); choosing one
+        // selects the cell, as Solo does.
+        let foot = egui::Rect::from_min_max(
+            egui::pos2(
+                r.left() + BUTTON_INSET,
+                r.bottom() - BUTTON_INSET - MIN_TARGET,
+            ),
+            egui::pos2(r.right() - BUTTON_INSET, r.bottom() - BUTTON_INSET),
+        );
+        // A child the grid's cursor does not advance past: the square is the leaf's own room.
+        let mut model_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("model", cell))
+                .max_rect(foot)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let chosen = model_ui
+            .add_enabled_ui(!live.text_editing, |ui| {
+                model_selector(ui, tokens, cell, p, setter)
+            })
+            .inner;
+        if solo || chosen {
             *live.selected = cell;
         }
         if selected {
@@ -2028,9 +2016,44 @@ mod tests {
         );
     }
 
-    /// Every square's Mute and Solo join the keyboard cursor, not only the selected cell's.
+    /// Every page at the opening size and at the minimum width, light and dark, the cells charged
+    /// and charge moving across some edges, for review:
+    /// `MXM_PICTURES=after cargo test -p mxm-chaos-drums --lib tree_pictures -- --ignored`, written
+    /// below the build's target folder (`CARGO_TARGET_DIR`, else the repository's), in
+    /// `layout-tree/mxm-chaos-drums/<tag>/<width>x<height>/`.
     #[test]
-    fn every_squares_mute_and_solo_join_the_keyboard_cursor() {
+    #[ignore = "renders through wgpu; run by hand"]
+    fn tree_pictures() {
+        let tag = std::env::var("MXM_PICTURES").unwrap_or_else(|_| "after".to_owned());
+        let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+            || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+            std::path::PathBuf::from,
+        );
+        let dir = target.join("layout-tree/mxm-chaos-drums").join(tag);
+        let (params, telemetry, host) =
+            (MxmChaosDrumsParams::default(), Telemetry::default(), Host);
+        let setter = ParamSetter::new(&host);
+        let charges = std::array::from_fn(|cell| (cell % 5) as f32 / 4.0);
+        let flows = std::array::from_fn(|e| if e % 3 == 0 { FLOW_FULL } else { 0.0 });
+        for (width, height) in [REFERENCE, (MINIMUM.0, 900)] {
+            let mut state = state(&params);
+            let mut panel = drive(&params, &telemetry, &setter, &mut state);
+            let mut charged = |ui: &mut Ui| {
+                telemetry.publish(charges, flows, 1.0, 1.0);
+                panel(ui);
+            };
+            tree_checks::pictures(
+                &|_| {},
+                egui::vec2(width as f32, height as f32),
+                &dir.join(format!("{width}x{height}")),
+                &mut charged,
+            );
+        }
+    }
+
+    /// Every square's Mute, Solo and model join the keyboard cursor, not only the selected cell's.
+    #[test]
+    fn every_squares_mute_solo_and_model_join_the_keyboard_cursor() {
         let (params, telemetry) = (MxmChaosDrumsParams::default(), Telemetry::default());
         let recorder = Arc::new(keyboard_checks::Recorder::default());
         let setter = ParamSetter::new(recorder.as_ref());
@@ -2043,7 +2066,7 @@ mod tests {
         let found: Vec<String> = session.registered().into_iter().collect();
         for cell in 0..CELLS {
             let ids = cell_ids(cell);
-            for id in [ids[at::MUTE], ids[at::SOLO]] {
+            for id in [ids[at::MUTE], ids[at::SOLO], ids[at::MODEL]] {
                 assert!(
                     found.iter().any(|f| f == id),
                     "{id} is out of the cursor's reach"
