@@ -40,7 +40,9 @@ twenty-five models render.
   Mute and Solo are the brief's and the drum machine's: any Solo isolates the soloed cells, a muted
   one too, and Mute wins for its own cell only.
 - `src/capture.rs`: Resample's DSP half, as the drum machine's: each cell's one-shot (`capture_kit`,
-  chunked in `KitCaptureInProgress`) and the players a frozen kit strikes. The capture thread, the
+  chunked in `KitCaptureInProgress`; one cell's alone, `capture_cell`, the editor's waveform, with
+  `cells_couple` saying whether a cell's one-shot can depend on another's settings) and the players
+  a frozen kit strikes. The capture thread, the
   pack and the editor's pair are mxm-kit's `mxm-drum-shell`.
 - `src/routes.rs`: the four routes a cell and four for the kit, on the collection's standard.
 - `src/voice.rs`: each model's engine network, the controls it reads and its constants.

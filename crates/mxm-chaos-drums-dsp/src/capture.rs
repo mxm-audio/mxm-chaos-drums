@@ -397,6 +397,33 @@ pub fn capture_kit_until(
     }
 }
 
+/// Cell `cell`'s one-shot alone, sample for sample the one [`capture_kit`] gives it, without the
+/// fifteen others: what the editor draws in the cell's square (the owner, 2026-11-30: *"the
+/// waveform display is a nice guide to the sound"*).
+#[must_use]
+pub fn capture_cell(
+    patches: &(KitParams, [CellParams; CELLS]),
+    cell: usize,
+    sample_rate: f32,
+) -> Vec<f32> {
+    let mut progress = KitCaptureInProgress::begin(patches, sample_rate);
+    progress.cell = cell;
+    progress.render_cell(usize::MAX);
+    core::mem::take(&mut progress.done[cell])
+}
+
+/// Whether one cell struck in a capture of `kit` (as [`capture_patches`] makes it) can reach the
+/// others: Temper above zero, or a route that can move it. Otherwise *Temper 0 is steady*, a hit
+/// from rest leaving every other cell silent, and a cell's one-shot is a function of the kit's
+/// settings and its own alone: what lets the editor redraw one square for one cell's change.
+#[must_use]
+pub fn cells_couple(kit: &KitParams) -> bool {
+    kit.temper > 0.0
+        || kit.routes.iter().any(|route| {
+            route.target == KitTarget::Temper && route.source != Source::Off && route.amount != 0.0
+        })
+}
+
 /// One one-shot being read: where it is, at what gain, and what it played last.
 #[derive(Clone, Copy, Debug, Default)]
 struct Reader {

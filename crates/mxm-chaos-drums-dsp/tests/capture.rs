@@ -3,8 +3,8 @@
 //! comes to rest.
 
 use mxm_chaos_drums_dsp::capture::{
-    CAPTURE_GATE_S, KitCapture, KitCaptureInProgress, MAX_CAPTURE_SECONDS, capture_kit,
-    capture_patches,
+    CAPTURE_GATE_S, KitCapture, KitCaptureInProgress, MAX_CAPTURE_SECONDS, capture_cell,
+    capture_kit, capture_patches, cells_couple,
 };
 use mxm_chaos_drums_dsp::{
     Bus, CELLS, CellParams, CellTarget, DECLICK_S, Event, EventKind, Kit, KitParams, KitTarget,
@@ -86,6 +86,54 @@ fn a_capture_is_a_function_of_the_patch_and_not_of_the_mix() {
         first.cell(0).len() > (CAPTURE_GATE_S * RATE) as usize,
         "the kick rings past its gate"
     );
+}
+
+/// A cell captured alone is its one-shot in the whole kit's capture, the sound its square draws;
+/// at Temper 0, with no route onto it, nothing of its neighbours reaches it, so a square redraws
+/// for its own cell's changes alone.
+#[test]
+fn a_cell_captured_alone_is_its_one_shot_in_the_kits_capture() {
+    let base = cells(&[
+        (0, ModelId::DRAINING_KICK),
+        (1, ModelId::RAW_RING),
+        (5, ModelId::RAW_RING),
+    ]);
+    let wild = capture_patches(
+        KitParams {
+            temper: 0.6,
+            ..KitParams::default()
+        },
+        base,
+    );
+    assert!(cells_couple(&wild.0));
+    let whole = capture_kit(&wild, RATE);
+    for cell in [0, 1, 2] {
+        assert_eq!(
+            capture_cell(&wild, cell, RATE),
+            whole.cell(cell),
+            "cell {cell}"
+        );
+    }
+
+    let steady = KitParams::default();
+    assert!(!cells_couple(&capture_patches(steady, base).0));
+    let mut neighbour = base;
+    neighbour[1] = CellParams::new(ModelId::DRAINING_KICK);
+    neighbour[1].coarse = 12;
+    assert_eq!(
+        capture_cell(&capture_patches(steady, base), 0, RATE),
+        capture_cell(&capture_patches(steady, neighbour), 0, RATE),
+        "a neighbour at Temper 0"
+    );
+    let mut routes = steady.routes;
+    routes[0] = Route {
+        source: Source::Lfo1,
+        target: KitTarget::Temper,
+        amount: 0.5,
+    };
+    assert!(cells_couple(
+        &capture_patches(KitParams { routes, ..steady }, base).0
+    ));
 }
 
 #[test]

@@ -23,7 +23,8 @@ P5** (2026-11-02): the first version the owner explores; Resample and Export, P3
   LFOs, Pitch, Charge, Feeds, Controls, Output — each one tree, measured and drawn through the
   collection's bindings, each knob's route stack (`Stack`) under it; its tests hold the opening size,
   the paging, the keyboard cursor (every square's M, S and model included), adding and offering
-  routes, and the tree checks for every card in every model.
+  routes, and the tree checks for every card in every model. `src/editor/traces.rs`: each square's
+  waveform, its signature and its render.
 - `src/telemetry.rs`: what the audio thread tells the editor (each cell's charge, each edge's flow,
   the Pool, the meter, the tempo) and the cells the editor asks to hear, all atomics, and Resample's
   signals (mxm-drum-shell's `Signals`).
@@ -112,9 +113,16 @@ P5** (2026-11-02): the first version the owner explores; Resample and Export, P3
   2026-11-28: the model selector moved into the cells, the Model card dropped, the flow lines kept;
   `selector_sublabel_cut`, one search for the sixteen, what the model is made of in its hover), Solo
   and a model chosen selecting the cell too; nowhere else has Mute, Solo or the model. The charge
-  fill and the flow marks between squares stay as they were. A square is sized from what it holds
+  fill and the flow marks between squares stay as they were. **Each square draws its cell's sound**
+  (the owner, 2026-11-30: "the waveform display is a nice guide to the sound"): Resample's one-shot
+  of the cell (the DSP's `capture_cell`), so it shows what Resample would play, never the lattice's
+  live history; drawn as the other drum plugins' cells draw theirs (mxm-drum-shell's `kit::Traces`
+  and `paint_trace`), behind the words, each on a plate, the name's see-through as Mute and
+  Solo are (`over_trace`, `SEE_THROUGH`; the owner, 2026-11-30), the charge over it all;
+  rendered off the frame, the cell being edited first. At Temper 0 a cell's change redraws its own
+  square alone (`cells_couple`); above it, every square. A square is sized from what it holds
   (`square`): the widest made-up name beside M and S, the selector showing the widest model label
-  whole. The Pitch card holds what the Model card had besides: Coarse, Fine and their routes. A model shows only the controls it reads, under its own names; the
+  whole, and the waveform's band between them (`TRACE_BAND`). The Pitch card holds what the Model card had besides: Coarse, Fine and their routes. A model shows only the controls it reads, under its own names; the
   Output card's All cells row writes every cell's Output in one gesture.
 - **Routes are rows under the knob they move** (the owner, 2026-11-03: a Routes card "have been
   tried a few times and abandoned every time"), over the cell's four route slots or the kit's, as

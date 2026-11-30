@@ -16,7 +16,7 @@ use mxm_chaos_drums_dsp::{
 use mxm_params::binding::{self, Bound, ErasedParam};
 use mxm_preset::PresetUi;
 use mxm_ui::control::{self, ParamView, Size, Steps, Wave, Wheel};
-use mxm_ui::space::{MIN_TARGET, SPACE_2, SPACE_3, SPACE_5};
+use mxm_ui::space::{MIN_TARGET, SPACE_1, SPACE_2, SPACE_3, SPACE_5};
 use mxm_ui::theme::Tokens;
 use mxm_ui::tree::{
     self, Flow, Font, Height, Kind, Node, group, leaf, pad, pad_all, row_gap, stack, stack_gap,
@@ -29,6 +29,8 @@ use crate::routes::{
     Choice, KIT_TARGETS, KitSourceChoice, SourceChoice, cell_target_index, cell_target_name,
 };
 use crate::telemetry::Telemetry;
+
+mod traces;
 
 /// The opening size: the quarter-4K budget, hugged. Measured by `the_opening_size_is_the_budget_hugged`,
 /// which fails with the size it should be.
@@ -1102,8 +1104,9 @@ fn toggles_width(ui: &Ui) -> f32 {
 }
 
 /// One cell's square at its narrowest, measured from what it holds (the brief's §7): the widest
-/// made-up name beside M and S on its top line, and the model selector at its foot showing the
-/// widest model label whole.
+/// made-up name beside M and S on its top line, the model selector at its foot showing the widest
+/// model label whole, and between them the band where its waveform is never covered, the drum
+/// plugins' cells' (`mxm_drum_shell::kit::TRACE_BAND`).
 fn square(ui: &Ui) -> egui::Vec2 {
     let name = mxm_chaos_drums_dsp::Kind::ALL
         .iter()
@@ -1120,7 +1123,11 @@ fn square(ui: &Ui) -> egui::Vec2 {
     let model = control::selector_sublabel_cut_size(ui, &labels);
     let top = TEXT_INSET + name + ui.spacing().item_spacing.x + toggles_width(ui) + BUTTON_INSET;
     let bottom = 2.0 * BUTTON_INSET + model.x;
-    let height = BUTTON_INSET + control::toggle_compact_size().y + SPACE_2 + model.y + BUTTON_INSET;
+    let height = BUTTON_INSET
+        + control::toggle_compact_size().y
+        + mxm_drum_shell::kit::TRACE_BAND
+        + model.y
+        + BUTTON_INSET;
     egui::vec2(top.max(bottom).ceil(), height.ceil())
 }
 
@@ -1401,8 +1408,9 @@ fn model_selector(
     false
 }
 
-/// The grid: each cell's square with its number, name and charge, its Mute and Solo, its model
-/// selector at its foot, and the charge moving across each edge drawn between them. A click, or
+/// The grid: each cell's square with its sound's waveform, its number, name and charge, its Mute
+/// and Solo, its model selector at its foot, and the charge moving across each edge drawn between
+/// them. A click, or
 /// OPEN with the cursor on it, selects the cell and strikes it, to hear it while editing; Solo and
 /// a model chosen select it too, as the drum machine's do.
 fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>) {
@@ -1458,6 +1466,8 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
         }
     }
     let names = mxm_drum_shell::slot_names::shown(live.params);
+    let traces = traces::all(ui.ctx(), live.params, live.cell);
+    let caption = mxm_ui::typography::caption_style(ui.style()).resolve(ui.style());
     for cell in 0..CELLS {
         let r = square(cell);
         let selected = *live.selected == cell;
@@ -1490,15 +1500,6 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
             tokens.surface_2
         };
         painter.rect_filled(r, 4.0, fill);
-        // The charge, rising from the bottom.
-        let charge = live.charges[cell].clamp(0.0, 1.0);
-        if charge > 0.0 {
-            let level = egui::Rect::from_min_max(
-                egui::pos2(r.left(), r.bottom() - r.height() * charge),
-                r.max,
-            );
-            painter.rect_filled(level, 4.0, tokens.accent.gamma_multiply(0.28));
-        }
         // M and S in the top right corner; the name stops short of them.
         let buttons = egui::Rect::from_min_size(
             egui::pos2(r.right() - BUTTON_INSET - toggles.x, r.top() + BUTTON_INSET),
@@ -1511,16 +1512,84 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
                 r.bottom() - 4.0,
             ),
         );
+        // The model at the square's foot.
+        let foot = egui::Rect::from_min_max(
+            egui::pos2(
+                r.left() + BUTTON_INSET,
+                r.bottom() - BUTTON_INSET - MIN_TARGET,
+            ),
+            egui::pos2(r.right() - BUTTON_INSET, r.bottom() - BUTTON_INSET),
+        );
+        let label = format!("{:02}  {name}", cell + 1);
+        // The waveform across the square, behind its words and controls: the words each on a
+        // plate of the square's fill no larger than they are, so the waveform shows round them,
+        // the name's see-through, as Mute and Solo are, as the drum plugins' cells draw theirs.
+        if let Some(trace) = &traces[cell] {
+            let ink = if traces::heard(live.params, cell) {
+                tokens.accent
+            } else {
+                tokens.text_disabled
+            };
+            mxm_drum_shell::kit::paint_trace(
+                &painter.with_clip_rect(r.intersect(painter.clip_rect())),
+                tokens,
+                r.shrink2(egui::vec2(2.0 * BUTTON_INSET, BUTTON_INSET)),
+                trace,
+                ink,
+            );
+            let words = text_size(ui, &label, NAME_FONT).x;
+            let name_plate = egui::Rect::from_min_max(
+                egui::pos2(r.left() + BUTTON_INSET, buttons.top()),
+                egui::pos2(
+                    (r.left() + TEXT_INSET + words + SPACE_1).min(top.right()),
+                    buttons.bottom(),
+                ),
+            );
+            let width = control::selector_sublabel_cut_size(ui, &[model])
+                .x
+                .min(foot.width());
+            let high = ui
+                .painter()
+                .layout_no_wrap(
+                    model.to_owned(),
+                    caption.clone(),
+                    egui::Color32::PLACEHOLDER,
+                )
+                .size()
+                .y
+                + 2.0 * SPACE_1;
+            let model_plate = egui::Rect::from_min_max(
+                egui::pos2(foot.left(), foot.center().y - 0.5 * high),
+                egui::pos2(foot.left() + width, foot.bottom()),
+            );
+            painter.rect_filled(
+                name_plate,
+                2.0,
+                fill.gamma_multiply(mxm_drum_shell::kit::SEE_THROUGH),
+            );
+            painter.rect_filled(model_plate, 2.0, fill);
+        }
+        // The charge, rising from the bottom, over the waveform and its plates alike.
+        let charge = live.charges[cell].clamp(0.0, 1.0);
+        if charge > 0.0 {
+            let level = egui::Rect::from_min_max(
+                egui::pos2(r.left(), r.bottom() - r.height() * charge),
+                r.max,
+            );
+            painter.rect_filled(level, 4.0, tokens.accent.gamma_multiply(0.28));
+        }
         painter.with_clip_rect(top).text(
             egui::pos2(r.left() + TEXT_INSET, buttons.center().y),
             egui::Align2::LEFT_CENTER,
-            format!("{:02}  {name}", cell + 1),
+            label,
             egui::FontId::proportional(NAME_FONT),
             tokens.text_primary,
         );
         let p = &live.params.cells[cell];
         let ids = cell_ids(cell);
         let setter = live.setter;
+        // See-through over the waveform, as the drum plugins' cells draw theirs.
+        let see_through = mxm_drum_shell::kit::over_trace(tokens);
         let solo = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -1530,7 +1599,7 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
                     ui.add_enabled_ui(!live.text_editing, |ui| {
                         binding::toggle_compact(
                             ui,
-                            tokens,
+                            &see_through,
                             ids[at::MUTE],
                             "M",
                             &p.mute,
@@ -1539,7 +1608,7 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
                         );
                         binding::toggle_compact(
                             ui,
-                            tokens,
+                            &see_through,
                             ids[at::SOLO],
                             "S",
                             &p.solo,
@@ -1551,15 +1620,8 @@ fn grid(ui: &mut Ui, tokens: &Tokens, rect: egui::Rect, live: &mut Live<'_, '_>)
                 },
             )
             .inner;
-        // The model at the square's foot, chosen there (the owner, 2026-11-28); choosing one
-        // selects the cell, as Solo does.
-        let foot = egui::Rect::from_min_max(
-            egui::pos2(
-                r.left() + BUTTON_INSET,
-                r.bottom() - BUTTON_INSET - MIN_TARGET,
-            ),
-            egui::pos2(r.right() - BUTTON_INSET, r.bottom() - BUTTON_INSET),
-        );
+        // The model, chosen at the square's foot (the owner, 2026-11-28); choosing one selects
+        // the cell, as Solo does.
         // A child the grid's cursor does not advance past: the square is the leaf's own room.
         let mut model_ui = ui.new_child(
             egui::UiBuilder::new()
@@ -2043,7 +2105,7 @@ mod tests {
                 panel(ui);
             };
             tree_checks::pictures(
-                &|_| {},
+                &|ctx| traces::warm(ctx, &params),
                 egui::vec2(width as f32, height as f32),
                 &dir.join(format!("{width}x{height}")),
                 &mut charged,
