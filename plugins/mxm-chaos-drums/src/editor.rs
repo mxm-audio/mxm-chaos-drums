@@ -34,7 +34,7 @@ mod traces;
 
 /// The opening size: the quarter-4K budget, hugged. Measured by `the_opening_size_is_the_budget_hugged`,
 /// which fails with the size it should be.
-const REFERENCE: (u32, u32) = (1870, 905);
+const REFERENCE: (u32, u32) = (1870, 716);
 /// The smallest window advertised: the widest card with the workspace's gutters, or the app bar.
 const MINIMUM: (u32, u32) = (444, 320);
 /// The keyboard cursor's card for the app bar's Master, outside the paging keys.
@@ -450,11 +450,14 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                     },
                 ),
             ));
-            rows.extend(stacks((1..KIT_TARGETS.len() as i32).map(|target| {
+            rows.extend(stacks((1..KIT_TARGETS.len() as i32).filter_map(|target| {
                 let stack = kit_stack(params, target);
-                (Leaf::KitRoutes(target), stack.size(ui))
+                (!stack.on().is_empty()).then(|| (Leaf::KitRoutes(target), stack.size(ui)))
             })));
-            stack(rows)
+            let route_floor = (1..KIT_TARGETS.len() as i32)
+                .map(|target| kit_stack(params, target).min_width(ui))
+                .fold(0.0_f32, f32::max);
+            tree::reserve(stack(rows), vec![Node::Space(egui::vec2(route_floor, 0.0))])
         }
         2 => stack(
             (0..3)
@@ -473,8 +476,9 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                     .map(|i| (Leaf::Knob(i), parameters[i]))
                     .into_iter(),
             )];
-            body.extend(cell_stacks(ui, params, cell, [CellTarget::Pitch]));
-            stack(body)
+            let targets = [CellTarget::Pitch];
+            body.extend(cell_stacks(ui, params, cell, targets));
+            with_route_floor(ui, params, cell, targets, stack(body))
         }
         4 => {
             let parameters = p.parameters();
@@ -492,19 +496,15 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                         .into_iter(),
                 ),
             ];
-            body.extend(cell_stacks(
-                ui,
-                params,
-                cell,
-                [
-                    CellTarget::Strike,
-                    CellTarget::Supply,
-                    CellTarget::Hunger,
-                    CellTarget::Leak,
-                    CellTarget::Threshold,
-                ],
-            ));
-            stack(body)
+            let targets = [
+                CellTarget::Strike,
+                CellTarget::Supply,
+                CellTarget::Hunger,
+                CellTarget::Leak,
+                CellTarget::Threshold,
+            ];
+            body.extend(cell_stacks(ui, params, cell, targets));
+            with_route_floor(ui, params, cell, targets, stack(body))
         }
         5 => {
             let parameters = p.parameters();
@@ -520,13 +520,9 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                     ),
                 ),
             ];
-            body.extend(cell_stacks(
-                ui,
-                params,
-                cell,
-                [CellTarget::Link, CellTarget::Touch],
-            ));
-            stack(body)
+            let targets = [CellTarget::Link, CellTarget::Touch];
+            body.extend(cell_stacks(ui, params, cell, targets));
+            with_route_floor(ui, params, cell, targets, stack(body))
         }
         6 => {
             let parameters = p.parameters();
@@ -534,15 +530,15 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
             // The model's controls in panel order, then any control it does not read that a route
             // is still aimed at, so a route a change of model left behind is seen and can be removed.
             let read = |k: usize| controls.iter().any(|c| usize::from(c.number) == k + 1);
-            let targets = controls
+            let shown_targets: Vec<CellTarget> = controls
                 .iter()
                 .map(|c| CellTarget::Control(c.number - 1))
-                .chain(
-                    (0..CONTROLS)
-                        .filter(|&k| !read(k))
-                        .map(|k| CellTarget::Control(k as u8))
-                        .filter(|&target| !cell_stack(params, cell, target).on().is_empty()),
-                );
+                .collect();
+            let targets = shown_targets.iter().copied().chain(
+                (0..CONTROLS)
+                    .filter(|&k| !read(k))
+                    .map(|k| CellTarget::Control(k as u8)),
+            );
             let mut body: Vec<Node<Leaf>> = if controls.is_empty() {
                 vec![leaf(
                     Leaf::NoControls,
@@ -565,24 +561,18 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                     .collect()
             };
             body.extend(cell_stacks(ui, params, cell, targets));
-            stack(body)
+            with_route_floor(ui, params, cell, shown_targets, stack(body))
         }
         _ => {
             let parameters = p.parameters();
-            let mut body = vec![knobs(
-                ui,
-                [at::LEVEL, at::PAN]
-                    .map(|i| (Leaf::Knob(i), parameters[i]))
-                    .into_iter(),
-            )];
-            body.extend(cell_stacks(
-                ui,
-                params,
-                cell,
-                [CellTarget::Level, CellTarget::Pan],
-            ));
-            // Mute and Solo are on the cell's square, as the drum machine's are on its slot rows.
-            body.extend([
+            let mut body = vec![
+                knobs(
+                    ui,
+                    [at::LEVEL, at::PAN]
+                        .map(|i| (Leaf::Knob(i), parameters[i]))
+                        .into_iter(),
+                ),
+                // Mute and Solo are on the cell's square, as the drum machine's are on its slot rows.
                 pad(SPACE_3, selector_leaf(Leaf::Output, "Output", &OUTPUTS)),
                 leaf(
                     Leaf::AllCells,
@@ -593,8 +583,10 @@ fn card(ui: &Ui, index: usize, params: &MxmChaosDrumsParams, cell: usize) -> Nod
                     },
                 ),
                 selector_leaf(Leaf::ChokeGroup, "Choke group", &CHOKE_GROUPS),
-            ]);
-            stack(body)
+            ];
+            let targets = [CellTarget::Level, CellTarget::Pan];
+            body.extend(cell_stacks(ui, params, cell, targets));
+            with_route_floor(ui, params, cell, targets, stack(body))
         }
     }
 }
@@ -669,19 +661,74 @@ fn stacks(sized: impl Iterator<Item = (Leaf, egui::Vec2)>) -> Vec<Node<Leaf>> {
         .collect()
 }
 
-/// The selected cell's route stacks for `targets`, in that order.
+/// Active route stacks for `targets`, in that order; unrouted targets take zero vertical space.
 fn cell_stacks(
     ui: &Ui,
     params: &MxmChaosDrumsParams,
     cell: usize,
     targets: impl IntoIterator<Item = CellTarget>,
 ) -> Vec<Node<Leaf>> {
-    stacks(targets.into_iter().map(|target| {
-        (
-            Leaf::Routes(cell_target_index(target)),
-            cell_stack(params, cell, target).size(ui),
-        )
+    stacks(targets.into_iter().filter_map(|target| {
+        let stack = cell_stack(params, cell, target);
+        (!stack.on().is_empty()).then(|| (Leaf::Routes(cell_target_index(target)), stack.size(ui)))
     }))
+}
+
+/// Reserves the horizontal route floor width of `targets` on `node` so adding a route never widens
+/// the card.
+fn with_route_floor(
+    ui: &Ui,
+    params: &MxmChaosDrumsParams,
+    cell: usize,
+    targets: impl IntoIterator<Item = CellTarget>,
+    node: Node<Leaf>,
+) -> Node<Leaf> {
+    let route_floor = targets
+        .into_iter()
+        .map(|target| cell_stack(params, cell, target).min_width(ui))
+        .fold(0.0_f32, f32::max);
+    if route_floor > 0.0 {
+        tree::reserve(node, vec![Node::Space(egui::vec2(route_floor, 0.0))])
+    } else {
+        node
+    }
+}
+
+/// The kit route target whose tucked `+` lives on `Leaf::Kit(i)`, if any.
+fn kit_knob_target(i: usize) -> Option<i32> {
+    if i < KIT_TARGETS.len() - 1 {
+        Some((i + 1) as i32)
+    } else {
+        None
+    }
+}
+
+/// The cell route target whose tucked `+` lives on `Leaf::Knob(i)`, if any.
+fn cell_knob_target(i: usize) -> Option<CellTarget> {
+    match i {
+        at::COARSE => Some(CellTarget::Pitch),
+        at::STRIKE => Some(CellTarget::Strike),
+        at::SUPPLY => Some(CellTarget::Supply),
+        at::HUNGER => Some(CellTarget::Hunger),
+        at::LEAK => Some(CellTarget::Leak),
+        at::THRESHOLD => Some(CellTarget::Threshold),
+        at::LINK => Some(CellTarget::Link),
+        at::TOUCH => Some(CellTarget::Touch),
+        at::LEVEL => Some(CellTarget::Level),
+        at::PAN => Some(CellTarget::Pan),
+        i if (at::control(1)..=at::control(CONTROLS)).contains(&i) => {
+            Some(CellTarget::Control((i - at::control(1)) as u8))
+        }
+        _ => None,
+    }
+}
+
+fn cell_modulate_key(cell: usize, target: i32) -> String {
+    format!("cell {} modulate {target}", cell + 1)
+}
+
+fn kit_modulate_key(target: i32) -> String {
+    format!("kit modulate {target}")
 }
 
 /// One route slot as a knob's routes read it: a cell's or the kit's.
@@ -707,6 +754,7 @@ struct Stack<'a, S: Choice> {
     slots: [Slot<'a, S>; ROUTES],
     target: i32,
     name: String,
+    key: String,
     /// Whether the panel shows its knob. A control the model does not read keeps the routes still
     /// aimed at it drawn, so they can be removed, and offers nothing.
     shown: bool,
@@ -721,6 +769,7 @@ fn cell_stack(
     let p = &params.cells[cell];
     let ids = cell_ids(cell);
     let routes = p.routes.all();
+    let index = cell_target_index(target);
     let (name, shown) = match target {
         CellTarget::Control(k) => available(p.model_id())
             .and_then(|spec| spec.controls.iter().find(|c| c.number == k + 1))
@@ -733,7 +782,7 @@ fn cell_stack(
                 },
                 |c| (c.name.to_owned(), true),
             ),
-        target => (cell_target_name(cell_target_index(target)), true),
+        _ => (cell_target_name(index), true),
     };
     Stack {
         slots: std::array::from_fn(|r| Slot {
@@ -743,8 +792,9 @@ fn cell_stack(
             source_id: ids[at::route(r)[0]],
             amount_id: ids[at::route(r)[2]],
         }),
-        target: cell_target_index(target),
+        target: index,
         name,
+        key: cell_modulate_key(cell, index),
         shown,
     }
 }
@@ -762,6 +812,7 @@ fn kit_stack(params: &MxmChaosDrumsParams, target: i32) -> Stack<'_, KitSourceCh
         }),
         target,
         name: KIT_TARGETS[target as usize].1.to_owned(),
+        key: kit_modulate_key(target),
         shown: true,
     }
 }
@@ -830,42 +881,64 @@ impl<S: Choice> Stack<'_, S> {
         binding::set_together(setter, &edits);
     }
 
-    /// What it occupies, without drawing it: at its narrowest the widest row any source could
-    /// draw, or its line; its height as the patch stands. The collection's own stack's rule
-    /// (`mxm_modulation_params::ui::stack_size`), over route slots.
-    fn size(&self, ui: &Ui) -> egui::Vec2 {
+    fn row_size(ui: &Ui, source: S, widest: &str) -> egui::Vec2 {
         let spacing = ui.spacing().item_spacing;
+        let slider = control::slider_size(ui, source.name(), true, widest);
+        egui::Vec2::new(
+            slider.x.max(mxm_modulation_params::ui::TRACK_MIN) + spacing.x + control::REMOVE_SIZE,
+            slider.y.max(control::REMOVE_SIZE),
+        )
+    }
+
+    /// The minimum card width needed to hold a route box for this target without widening when the
+    /// first route is added.
+    fn min_width(&self, ui: &Ui) -> f32 {
         let inset = 2.0 * tree::GROUP_INSET;
         let amount: &dyn ErasedParam = self.slots[0].amount;
         let widest = control::widest_value(|n| amount.format(n as f32));
-        let row = |source: S| {
-            let slider = control::slider_size(ui, source.name(), true, &widest);
-            egui::Vec2::new(
-                slider.x.max(mxm_modulation_params::ui::TRACK_MIN)
-                    + spacing.x
-                    + control::REMOVE_SIZE,
-                slider.y.max(control::REMOVE_SIZE),
+        let title = ui
+            .painter()
+            .layout_no_wrap(
+                self.label(),
+                egui::TextStyle::Body.resolve(ui.style()),
+                egui::Color32::PLACEHOLDER,
             )
-        };
-        let line = control::selector_size(ui, &self.label(), &["modulate"]);
-        let widest_row = S::SOURCES.iter().map(|s| row(*s).x).fold(0.0, f32::max);
-        let width = (widest_row.max(line.x) + inset).max(line.x);
+            .size()
+            .x;
+        let widest_row = S::SOURCES
+            .iter()
+            .map(|s| Self::row_size(ui, *s, &widest).x)
+            .fold(0.0, f32::max);
+        widest_row.max(title) + inset
+    }
+
+    /// What it occupies, without drawing it: `x` is [`Self::min_width`]; `y` is `0.0` when nothing
+    /// is routed and the bordered group (title + rows) when at least one slot is.
+    fn size(&self, ui: &Ui) -> egui::Vec2 {
+        let inset = 2.0 * tree::GROUP_INSET;
+        let amount: &dyn ErasedParam = self.slots[0].amount;
+        let widest = control::widest_value(|n| amount.format(n as f32));
+        let width = self.min_width(ui);
         let rows: Vec<f32> = self
             .on()
             .into_iter()
-            .map(|r| row(self.slots[r].source.value()).y)
+            .map(|r| Self::row_size(ui, self.slots[r].source.value(), &widest).y)
             .collect();
-        let height = if !rows.is_empty() {
-            inset + line.y + SPACE_2 + rows.iter().sum::<f32>() + SPACE_2 * (rows.len() - 1) as f32
-        } else if !self.offered().is_empty() {
-            line.y
-        } else {
+        let height = if rows.is_empty() {
             0.0
+        } else {
+            inset
+                + MIN_TARGET
+                + SPACE_2
+                + rows.iter().sum::<f32>()
+                + SPACE_2 * (rows.len() - 1) as f32
         };
         egui::Vec2::new(width, height)
     }
 
-    /// Its line offering `‹ modulate ›`, and a row for each route that moves it.
+    /// Active routes: nothing when no slot targets it, and the bordered group (title-only header +
+    /// rows) when at least one does. Over a control the model does not read, the header says it is
+    /// unused and carries a hover warning.
     fn draw(
         &self,
         ui: &mut Ui,
@@ -874,24 +947,11 @@ impl<S: Choice> Stack<'_, S> {
         entries: &mut HashMap<&'static str, Option<String>>,
     ) {
         let on = self.on();
-        let offered = self.offered();
-        if !on.is_empty() {
-            mxm_ui::shell::group(ui, tokens, |ui| {
-                self.line(ui, tokens, &offered, setter);
-                for r in on {
-                    self.row(ui, tokens, r, setter, entries);
-                }
-            });
-        } else if !offered.is_empty() {
-            self.line(ui, tokens, &offered, setter);
+        if on.is_empty() {
+            return;
         }
-    }
-
-    /// The knob's line: its name, and `‹ modulate ›` offering the sources it can still take. Over
-    /// a control the model does not read, the line says it is unused and offers nothing.
-    fn line(&self, ui: &mut Ui, tokens: &Tokens, offered: &[S], setter: &ParamSetter<'_>) {
         let label = self.label();
-        if offered.is_empty() {
+        mxm_ui::shell::group(ui, tokens, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(MIN_TARGET);
                 let line = ui.label(egui::RichText::new(&label).color(tokens.text_primary));
@@ -902,25 +962,56 @@ impl<S: Choice> Stack<'_, S> {
                     ));
                 }
             });
-            return;
-        }
-        let labels: Vec<&str> = std::iter::once("modulate")
-            .chain(offered.iter().map(|s| s.name()))
-            .collect();
-        let mut chosen = 0usize;
-        let description = format!("Add a modulation source to {label}");
-        let changed = control::selector(
-            ui,
-            tokens,
-            &label,
-            &labels,
-            &mut chosen,
-            None,
-            Some(0),
-            &description,
-        );
-        if changed && chosen > 0 {
-            self.add(offered[chosen - 1], setter);
+            for r in on {
+                self.row(ui, tokens, r, setter, entries);
+            }
+        });
+    }
+
+    /// Tucked bare `+` trigger on a knob leaf's `rect`.
+    fn trigger_on_knob(
+        &self,
+        ui: &mut Ui,
+        tokens: &Tokens,
+        knob_rect: egui::Rect,
+        setter: &ParamSetter<'_>,
+    ) {
+        let rect = control::knob_mod_rect(ui, knob_rect, Size::Standard);
+        let active = self.on().len();
+        let offered = self.offered();
+        let labels: Vec<&str> = offered.iter().map(|s| s.name()).collect();
+        let reason = offered.is_empty().then(|| {
+            if self.free().is_none() {
+                "All four routes are in use. Remove one to add another here.".to_owned()
+            } else {
+                format!("Every source that can move {} already does.", self.name)
+            }
+        });
+        let chosen = if offered.is_empty() {
+            control::mod_trigger_in(
+                ui,
+                tokens,
+                rect,
+                &self.name,
+                &labels,
+                active,
+                reason.as_deref(),
+            )
+        } else {
+            mxm_ui::navigation::at(ui, &self.key, |ui| {
+                control::mod_trigger_in(
+                    ui,
+                    tokens,
+                    rect,
+                    &self.name,
+                    &labels,
+                    active,
+                    reason.as_deref(),
+                )
+            })
+        };
+        if let Some(index) = chosen {
+            self.add(offered[index], setter);
         }
     }
 
@@ -1163,7 +1254,8 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
         Leaf::Pool => pool_bar(ui, tokens, rect, params, live.pool),
         Leaf::Kit(i) => {
             let globals = params.globals();
-            Bound::new(KIT_IDS[i], globals[i], kit_tip(i)).knob(
+            let id = KIT_IDS[i];
+            Bound::new(id, globals[i], kit_tip(i)).knob(
                 ui,
                 tokens,
                 setter,
@@ -1171,6 +1263,11 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
                 rect.width(),
                 live.entries,
             );
+            if live.entries.get(id).and_then(Option::as_ref).is_none()
+                && let Some(target) = kit_knob_target(i)
+            {
+                kit_stack(params, target).trigger_on_knob(ui, tokens, rect, setter);
+            }
         }
         Leaf::ResetOnPlay => binding::toggle(
             ui,
@@ -1250,7 +1347,8 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
         Leaf::NoControls => caption(ui, tokens, NO_CONTROLS),
         Leaf::Knob(i) => {
             let parameters = p.parameters();
-            let bound = Bound::new(ids[i], parameters[i], cell_tip(i));
+            let id = ids[i];
+            let bound = Bound::new(id, parameters[i], cell_tip(i));
             let bound = match control_name(params, cell, Leaf::Knob(i)) {
                 Some(name) => bound.labelled(name),
                 None => bound,
@@ -1263,6 +1361,11 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
                 rect.width(),
                 live.entries,
             );
+            if live.entries.get(id).and_then(Option::as_ref).is_none()
+                && let Some(target) = cell_knob_target(i)
+            {
+                cell_stack(params, cell, target).trigger_on_knob(ui, tokens, rect, setter);
+            }
         }
         Leaf::Bus => binding::selector(
             ui,
@@ -1850,9 +1953,29 @@ mod tests {
         let recorder = Arc::new(keyboard_checks::Recorder::default());
         let setter = ParamSetter::new(recorder.as_ref());
         let mut state = state(&params);
-        let mut reachable: Vec<&str> = params.parameters().into_iter().map(|(id, _)| id).collect();
-        reachable.extend(GRID_KEYS);
-        reachable.push(ALL_CELLS_ID);
+        let mut owned: Vec<String> = params
+            .parameters()
+            .into_iter()
+            .map(|(id, _)| id.to_owned())
+            .collect();
+        owned.extend(GRID_KEYS.iter().map(|key| (*key).to_owned()));
+        owned.push(ALL_CELLS_ID.to_owned());
+        for target in 1..KIT_TARGETS.len() as i32 {
+            if !kit_stack(&params, target).offered().is_empty() {
+                owned.push(kit_modulate_key(target));
+            }
+        }
+        for cell in 0..CELLS {
+            for target in 1..crate::routes::CELL_TARGETS as i32 {
+                if !cell_stack(&params, cell, crate::routes::cell_target(target))
+                    .offered()
+                    .is_empty()
+                {
+                    owned.push(cell_modulate_key(cell, target));
+                }
+            }
+        }
+        let reachable: Vec<&str> = owned.iter().map(String::as_str).collect();
         keyboard_checks::the_cursor_reaches_and_operates_from(
             reference(),
             &items_in(&params, 0),

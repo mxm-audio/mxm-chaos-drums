@@ -124,13 +124,18 @@ P5** (2026-11-02): the first version the owner explores; Resample and Export, P3
   (`square`): the widest made-up name beside M and S, the selector showing the widest model label
   whole, and the waveform's band between them (`TRACE_BAND`). The Pitch card holds what the Model card had besides: Coarse, Fine and their routes. A model shows only the controls it reads, under its own names; the
   Output card's All cells row writes every cell's Output in one gesture.
-- **Routes are rows under the knob they move** (the owner, 2026-11-03: a Routes card "have been
-  tried a few times and abandoned every time"), over the cell's four route slots or the kit's, as
-  the drum machine's: `‹ modulate ›` offers the sources not on the knob while a slot is free; adding
-  takes a free slot (one aimed at that knob first) in one bracketed gesture; removing switches the
-  source off and keeps the depth. A route aimed at a control the model does not read is drawn
-  under its general name, `Tone (unused)`, removable, never offered more. No Routes card may come
-  back. The host and a route name a control by its general name (`GENERAL_NAMES`).
+- **Routes sit on each knob's tucked bare `+` trigger** (the owner, 2026-11-03: a Routes card "have
+  been tried a few times and abandoned every time"), over the cell's four route slots or the kit's,
+  as the drum machine's: each modulatable knob carries a tucked bare `+` (`Stack::trigger_on_knob`)
+  offering the sources not on it while a slot is free; adding takes a free slot (one aimed at that
+  knob first) in one bracketed gesture and reveals the knob's bordered active route group
+  (title-only header + rows) at the bottom of the card; removing switches the source off and keeps
+  the depth. **An unrouted target takes zero vertical space** while its card reserves
+  `Stack::min_width`. **Each `+` is a cursor stop** (`cell_modulate_key`, `kit_modulate_key`,
+  `mxm_ui::navigation::at`) while it offers a source. A route aimed at a control the model does not
+  read is drawn under its general name, `Tone (unused)`, with a hover warning, removable, never
+  offered more. No Routes card may come back. The host and a route name a control by its general
+  name (`GENERAL_NAMES`).
 
 # Work Guidance
 
